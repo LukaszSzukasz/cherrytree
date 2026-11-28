@@ -38,6 +38,8 @@ const inline static std::string CTDOC_XML_NOENC     {".ctd"};
 const inline static std::string CTDOC_XML_ENC       {".ctz"};
 const inline static std::string CTDOC_SQLITE_NOENC  {".ctb"};
 const inline static std::string CTDOC_SQLITE_ENC    {".ctx"};
+// SQLite database in an authenticated encrypted container, decrypted only in memory (see ct_sqlite_crypt.h)
+const inline static std::string CTDOC_SQLITE_SECURE {".ctse"};
 
 const inline static std::string LINK_TYPE_WEBS      {"webs"};
 const inline static std::string LINK_TYPE_FILE      {"file"};
@@ -682,7 +684,7 @@ const inline static std::array<std::string_view, 4>  INVALID_HTML_TAGS = {
 
 // List of extensions for cherrytree save files, for use with gtk FileFilter
 const inline static std::vector<std::string> CT_FILE_EXTENSIONS_FILTER = {
-    "*.ctb", "*.ctx", "*.ctd", "*.ctz"
+    "*.ctb", "*.ctx", "*.ctd", "*.ctz", "*.ctse"
 };
 
 const inline static Glib::ustring TARGET_CTD_PLAIN_TEXT = "UTF8_STRING";

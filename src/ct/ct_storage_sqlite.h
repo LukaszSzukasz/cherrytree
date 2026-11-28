@@ -67,6 +67,9 @@ public:
 
     fs::path get_embedded_filepath(const CtTreeIter&/*ct_tree_iter*/, const std::string&/*filename*/) const override { return ""; }
 
+    void set_secure_session(std::shared_ptr<CtSqliteCrypt> pSession) override;
+    bool persist(Glib::ustring& error) override;
+
 private:
     void _open_db(const fs::path& path);
     void _close_db();
@@ -141,4 +144,5 @@ private:
     CtMainWin*    _pCtMainWin;
     sqlite3*      _pDb{nullptr};
     fs::path      _file_path;
+    std::shared_ptr<CtSqliteCrypt> _pSecureSession; // secure (.ctse) document: the database lives only in memory
 };

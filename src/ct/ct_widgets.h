@@ -180,6 +180,7 @@ private:
 #endif /* GTKMM_MAJOR_VERSION < 4 && !defined(GTKMM_DISABLE_DEPRECATED) */
 
 class CtTreeIter;
+class CtSqliteCrypt;
 class CtStorageEntity
 {
 public:
@@ -206,6 +207,11 @@ public:
                                                                   const std::string& syntax,
                                                                   std::list<CtAnchoredWidget*>& widgets) const = 0;
     virtual fs::path get_embedded_filepath(const CtTreeIter& ct_tree_iter, const std::string& filename) const = 0;
+
+    /// Secure (.ctse) documents: gives the storage the key and the in-memory database to work on
+    virtual void set_secure_session(std::shared_ptr<CtSqliteCrypt> /*pSession*/) {}
+    /// Secure (.ctse) documents: encrypts the in-memory database to the file (atomic, verified). Nothing to do for the others
+    virtual bool persist(Glib::ustring& /*error*/) { return true; }
 
     void set_is_dry_run() { _isDryRun = true; }
 

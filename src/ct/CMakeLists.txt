@@ -31,6 +31,7 @@ set(CT_SHARED_FILES
   ct_clipboard.cc
   ct_codebox.cc
   ct_config.cc
+  ct_crypto.cc
   ct_dialogs.cc
   ct_dialogs_anch_widg.cc
   ct_dialogs_cmd_palette.cc
@@ -66,6 +67,7 @@ set(CT_SHARED_FILES
   ct_pref_dlg_toolbar.cc
   ct_pref_dlg_tree.cc
   ct_state_machine.cc
+  ct_sqlite_crypt.cc
   ct_storage_control.cc
   ct_storage_sqlite.cc
   ct_storage_xml.cc

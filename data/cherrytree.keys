@@ -18,3 +18,8 @@ application/cherrytree-ctx:
 	default_action_type=application
 	short_list_application_ids_for_novice_user_level=cherrytree
 	category=Documents/Data
+application/cherrytree-ctse:
+	description=CherryTree SQLite Secure Encrypted
+	default_action_type=application
+	short_list_application_ids_for_novice_user_level=cherrytree
+	category=Documents/Data

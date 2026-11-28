@@ -112,6 +112,7 @@ static bool _move_dir_with_fallback(const fs::path& dir_from, const fs::path& di
                                                         Glib::ustring password)
 {
     fs::path extracted_file_path{file_path};
+    std::shared_ptr<CtSqliteCrypt> pSecureSession;
 
     try {
         if (CtDocType::MultiFile == doc_type) {
@@ -120,8 +121,20 @@ static bool _move_dir_with_fallback(const fs::path& dir_from, const fs::path& di
         else {
             if (not fs::is_regular_file(file_path)) throw std::runtime_error("no file");
 
+            const CtDocEncrypt doc_encrypt = fs::get_doc_encrypt_from_file_ext(file_path);
+            if (CtDocEncrypt::Secure == doc_encrypt) {
+                // authenticate and decrypt into memory, nothing is extracted to the disk
+                bool userCanceled{false};
+                pSecureSession = _open_secure_session(pCtMainWin, file_path, password, userCanceled, error);
+                if (userCanceled) {
+                    return nullptr;
+                }
+                if (not pSecureSession) {
+                    throw std::runtime_error(error);
+                }
+            }
             // unpack file if need
-            if (fs::get_doc_encrypt_from_file_ext(file_path) == CtDocEncrypt::True) {
+            else if (CtDocEncrypt::True == doc_encrypt) {
                 extracted_file_path = _extract_file(pCtMainWin, file_path, password);
                 if (extracted_file_path.empty()) {
                     // user canceled operation
@@ -136,6 +149,9 @@ static bool _move_dir_with_fallback(const fs::path& dir_from, const fs::path& di
         // detect storage type
         std::unique_ptr<CtStorageEntity> pStorage = CtStorageControl::_get_entity_by_type(pCtMainWin, doc_type);
         if (not pStorage) throw std::runtime_error("no storage");
+        if (pSecureSession) {
+            pStorage->set_secure_session(pSecureSession);
+        }
 
         // load from file / folder
         if (not pStorage->populate_treestore(extracted_file_path, error)) throw std::runtime_error(error);
@@ -146,6 +162,7 @@ static bool _move_dir_with_fallback(const fs::path& dir_from, const fs::path& di
         doc->_mod_time = fs::getmtime(file_path);
         doc->_password = password;
         doc->_extracted_file_path = extracted_file_path;
+        doc->_pSecureSession = pSecureSession;
         doc->_storage.swap(pStorage);
         return doc;
     }
@@ -281,14 +298,27 @@ static bool _move_dir_with_fallback(const fs::path& dir_from, const fs::path& di
         }
     }
 
+    std::shared_ptr<CtSqliteCrypt> pSecureSession;
+
     try {
-        if (fs::get_doc_encrypt_from_file_ext(file_path) == CtDocEncrypt::True) {
+        const CtDocEncrypt doc_encrypt = fs::get_doc_encrypt_from_file_ext(file_path);
+        if (CtDocEncrypt::True == doc_encrypt) {
             extracted_file_path = pCtMainWin->get_ct_tmp()->getHiddenFilePath(file_path);
         }
         f_cleanup();
 
         std::unique_ptr<CtStorageEntity> storage = CtStorageControl::_get_entity_by_type(pCtMainWin, doc_type);
         if (not storage) throw std::runtime_error("no storage");
+
+        if (CtDocEncrypt::Secure == doc_encrypt) {
+            if (CtDocType::SQLite != doc_type) throw std::runtime_error("the secure format supports only SQLite storage");
+            // the document is built in memory and written encrypted, no unencrypted file is ever created
+            CtSqliteCrypt::Status secureStatus;
+            std::string secureError;
+            pSecureSession = CtSqliteCrypt::create_new(password.raw(), secureStatus, secureError);
+            if (not pSecureSession) throw std::runtime_error(secureError);
+            storage->set_secure_session(pSecureSession);
+        }
 
         // will save all data because it's the first time
         CtStorageSyncPending fakePending;
@@ -310,6 +340,12 @@ static bool _move_dir_with_fallback(const fs::path& dir_from, const fs::path& di
             }
             storage->reopen_connect();
         }
+        else if (pSecureSession) {
+            // encrypt the in-memory database into the file
+            if (not storage->persist(error)) {
+                throw std::runtime_error(error);
+            }
+        }
 
         // it's ready
         CtStorageControl* doc = new CtStorageControl(pCtMainWin);
@@ -317,6 +353,7 @@ static bool _move_dir_with_fallback(const fs::path& dir_from, const fs::path& di
         doc->_mod_time = fs::getmtime(file_path);
         doc->_password = password;
         doc->_extracted_file_path = extracted_file_path;
+        doc->_pSecureSession = pSecureSession;
         doc->_storage.swap(storage);
         return doc;
     }
@@ -434,12 +471,20 @@ bool CtStorageControl::save(bool need_vacuum, Glib::ustring& error)
         if (need_vacuum) {
             _storage->vacuum();
         }
+        if (_pSecureSession) {
+            // secure document: the changes are so far only in memory, encrypt them into the file.
+            // The new file is written, verified and only then it atomically replaces the old one
+            if (not _storage->persist(error)) {
+                throw std::runtime_error(error);
+            }
+        }
         if (need_main_backup or need_encrypt) {
             auto pBackupEncryptData = std::make_shared<CtBackupEncryptData>();
             pBackupEncryptData->backupType = need_main_backup ? CtBackupType::SingleFile : CtBackupType::None;
             pBackupEncryptData->needEncrypt = need_encrypt;
             pBackupEncryptData->file_path = _file_path.string();
             pBackupEncryptData->main_backup = main_backup.string();
+            pBackupEncryptData->pSecureSession = _pSecureSession;
             if (need_encrypt) {
                 pBackupEncryptData->extracted_copy = _extracted_file_path.string() + (str_timestamp + _extracted_file_path.extension());
                 _storage->close_connect(); // temporary, because of sqlite keepig the file
@@ -497,6 +542,71 @@ fs::path CtStorageControl::get_embedded_filepath(const CtTreeIter& ct_tree_iter,
     return _storage->get_embedded_filepath(ct_tree_iter, filename);
 }
 
+// asks the password, returns false if the user cancels
+/*static*/bool CtStorageControl::_ask_password(CtMainWin* pCtMainWin, const Glib::ustring& title, Glib::ustring& password)
+{
+    CtDialogTextEntry dialogTextEntry(title, true/*forPassword*/, pCtMainWin);
+#if GTKMM_MAJOR_VERSION < 4 && !defined(GTKMM_DISABLE_DEPRECATED)
+    auto on_scope_exit = scope_guard([pCtMainWin](void*) {
+        pCtMainWin->set_systray_can_hide(true);
+    });
+    pCtMainWin->set_systray_can_hide(false);
+#endif /* GTKMM_MAJOR_VERSION < 4 && !defined(GTKMM_DISABLE_DEPRECATED) */
+#if GTKMM_MAJOR_VERSION < 4 && !defined(GTKMM_DISABLE_DEPRECATED)
+    if (Gtk::RESPONSE_OK != dialogTextEntry.run()) {
+#else
+    int response = -1;
+    auto loop = Glib::MainLoop::create(false);
+    dialogTextEntry.signal_response().connect([&](int resp){
+        response = resp;
+        loop->quit();
+    });
+    dialogTextEntry.present();
+    loop->run();
+    if (1 != response) {
+#endif
+        return false;
+    }
+    password = dialogTextEntry.get_entry_text();
+    return true;
+}
+
+// secure (.ctse) documents: asks for the password until it is right, the document is decrypted into memory only
+/*static*/std::shared_ptr<CtSqliteCrypt> CtStorageControl::_open_secure_session(CtMainWin* pCtMainWin,
+                                                                                const fs::path& file_path,
+                                                                                Glib::ustring& password,
+                                                                                bool& userCanceled,
+                                                                                Glib::ustring& error)
+{
+    userCanceled = false;
+    const Glib::ustring title = str::format(_("Enter Password for %s"), file_path.filename().string());
+    while (true) {
+        if (password.empty()) {
+            if (not _ask_password(pCtMainWin, title, password)) {
+                userCanceled = true;
+                return nullptr;
+            }
+        }
+        CtSqliteCrypt::Status status;
+        std::string secureError;
+        std::shared_ptr<CtSqliteCrypt> pSession = CtSqliteCrypt::open_file(file_path.string(), password.raw(), status, secureError);
+        if (pSession) {
+            return pSession;
+        }
+        if (CtSqliteCrypt::Status::WrongPassword == status or
+            CtSqliteCrypt::Status::InvalidArgument == status)
+        {
+            // ask again
+            password.clear();
+            continue;
+        }
+        // not a password problem (damaged file, unsupported version, no memory ...)
+        spdlog::error("{} {}: {}", __FUNCTION__, file_path.string(), secureError);
+        error = str::format(_("'%s' cannot be opened: %s"), file_path.filename().string(), secureError);
+        return nullptr;
+    }
+}
+
 /*static*/fs::path CtStorageControl::_extract_file(CtMainWin* pCtMainWin, const fs::path& file_path, Glib::ustring& password)
 {
     fs::path temp_dir = pCtMainWin->get_ct_tmp()->getHiddenDirPath(file_path);
@@ -504,30 +614,10 @@ fs::path CtStorageControl::get_embedded_filepath(const CtTreeIter& ct_tree_iter,
     Glib::ustring title = str::format(_("Enter Password for %s"), file_path.filename().string());
     while (true) {
         if (password.empty()) {
-            CtDialogTextEntry dialogTextEntry(title, true/*forPassword*/, pCtMainWin);
-#if GTKMM_MAJOR_VERSION < 4 && !defined(GTKMM_DISABLE_DEPRECATED)
-            auto on_scope_exit = scope_guard([pCtMainWin](void*) {
-                pCtMainWin->set_systray_can_hide(true);
-            });
-            pCtMainWin->set_systray_can_hide(false);
-#endif /* GTKMM_MAJOR_VERSION < 4 && !defined(GTKMM_DISABLE_DEPRECATED) */
-#if GTKMM_MAJOR_VERSION < 4 && !defined(GTKMM_DISABLE_DEPRECATED)
-            if (Gtk::RESPONSE_OK != dialogTextEntry.run()) {
-#else
-            int response = -1;
-            auto loop = Glib::MainLoop::create(false);
-            dialogTextEntry.signal_response().connect([&](int resp){
-                response = resp;
-                loop->quit();
-            });
-            dialogTextEntry.present();
-            loop->run();
-            if (1 != response) {
-#endif
+            if (not _ask_password(pCtMainWin, title, password)) {
                 // no password, user cancels operation, return empty path
                 return fs::path{};
             }
-            password = dialogTextEntry.get_entry_text();
         }
         const int retVal = CtP7zaIface::p7za_extract(file_path.c_str(), temp_dir.c_str(), password.c_str(), false);
         if (0 == retVal) {
@@ -653,7 +743,17 @@ void CtStorageControl::_backupEncryptThread()
 
         if (CtBackupType::SingleFile == pBackupEncryptData->backupType and not pBackupEncryptData->needEncrypt) {
             Glib::ustring error;
-            if (not CtStorageControl::document_integrity_check_pass(_pCtMainWin, pBackupEncryptData->main_backup, error)) {
+            bool integrity_ok{false};
+            if (pBackupEncryptData->pSecureSession) {
+                // secure document: every block of the backup is authenticated by the encryption itself
+                std::string secureError;
+                integrity_ok = pBackupEncryptData->pSecureSession->verify_file(pBackupEncryptData->main_backup, secureError);
+                error = secureError;
+            }
+            else {
+                integrity_ok = CtStorageControl::document_integrity_check_pass(_pCtMainWin, pBackupEncryptData->main_backup, error);
+            }
+            if (not integrity_ok) {
                 spdlog::error("{} {}", __FUNCTION__, error.raw());
                 _pCtMainWin->errorsDEQueue.push_back(_("Failed integrity check of the saved document. Try File-->Save As"));
                 _pCtMainWin->dispatcherErrorMsg.emit();
@@ -853,7 +953,20 @@ void CtStorageControl::add_nodes_from_storage(const fs::path& file_path,
 
     Glib::ustring password;
     fs::path extracted_file_path = file_path;
-    if (not is_folder and CtDocEncrypt::True == fs::get_doc_encrypt_from_file_ext(file_path)) {
+    std::shared_ptr<CtSqliteCrypt> pSecureSession;
+    if (not is_folder and CtDocEncrypt::Secure == fs::get_doc_encrypt_from_file_ext(file_path)) {
+        // decrypted only in memory, nothing is extracted to the disk
+        bool userCanceled{false};
+        Glib::ustring secureError;
+        pSecureSession = _open_secure_session(_pCtMainWin, file_path, password, userCanceled, secureError);
+        if (userCanceled) {
+            return;
+        }
+        if (not pSecureSession) {
+            throw std::runtime_error(secureError);
+        }
+    }
+    else if (not is_folder and CtDocEncrypt::True == fs::get_doc_encrypt_from_file_ext(file_path)) {
         extracted_file_path = _extract_file(_pCtMainWin, file_path, password);
         if (extracted_file_path.empty()) {
             // user canceled operation
@@ -873,6 +986,9 @@ void CtStorageControl::add_nodes_from_storage(const fs::path& file_path,
     }
 
     if (not pStorage) throw std::runtime_error("no storage");
+    if (pSecureSession) {
+        pStorage->set_secure_session(pSecureSession);
+    }
 
     pStorage->import_nodes(extracted_file_path, parent_iter);
 

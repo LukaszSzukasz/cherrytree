@@ -131,6 +131,25 @@ fi
 
 [ -n "${BUNDLED_SPDLOG_FMT}" ] && EXTRA_CMAKE_FLAGS="${EXTRA_CMAKE_FLAGS} -DUSE_SHARED_FMT_SPDLOG=''"
 
+if [ -n "${BUNDLED_SPDLOG_FMT}" ] && [ ! -f src/spdlog/CMakeLists.txt ]
+then
+  echo "ERROR: the bundled spdlog sources are missing (git submodule not fetched). Run 'git submodule update --init' or install the fmt and spdlog development packages."
+  exit 1
+fi
+
+# googletest is a git submodule: when it is not there (sources copied without git) use the shared one or skip the tests
+if [ -z "${NO_TESTS}" ] && [ ! -f tests/googletest/CMakeLists.txt ]
+then
+  if pkg-config --exists gtest gmock 2>/dev/null
+  then
+    echo "tests/googletest is empty, using the shared gtest and gmock"
+    EXTRA_CMAKE_FLAGS="${EXTRA_CMAKE_FLAGS} -DUSE_SHARED_GTEST_GMOCK=ON"
+  else
+    echo "tests/googletest is empty and no shared gtest/gmock found, building without tests"
+    NO_TESTS="Y"
+  fi
+fi
+
 [[ "$OSTYPE" == "darwin"* ]] && export PKG_CONFIG_PATH="/usr/local/opt/icu4c/lib/pkgconfig" && NO_TESTS="Y"
 
 if [ -n "${NO_TESTS}" ]
@@ -159,70 +178,19 @@ else
   EXTRA_CMAKE_FLAGS="${EXTRA_CMAKE_FLAGS} -DWITH_LIBXMLPP5='OFF'"
 fi
 
-git submodule update --init --recursive
+if [ -e .git ]
+then
+  git submodule update --init --recursive
+else
+  echo "No .git found (sources copied without git), skipping the git submodule update"
+fi
 cd ${BUILD_DIR}
 cmake .. -DCMAKE_C_COMPILER=gcc \
          -DCMAKE_CXX_COMPILER=g++ \
          -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} \
          ${EXTRA_CMAKE_FLAGS} -GNinja
-if [[ "$OSTYPE" == "darwin"* ]]
-then
-  CPU_COUNT="$(sysctl -n hw.ncpu)"
-  CPU_SOURCE="sysctl hw.ncpu"
-  PAGE_SIZE="$(sysctl -n hw.pagesize)"
-  AVAILABLE_PAGES="$(vm_stat | awk '/Pages free:|Pages inactive:|Pages speculative:/ { gsub("\\.", "", $NF); pages += $NF } END { print pages + 0 }')"
-  AVAILABLE_MEMORY_MIB="$((AVAILABLE_PAGES * PAGE_SIZE / 1024 / 1024))"
-  MEMORY_SOURCE="vm_stat (free, inactive, speculative pages)"
-else
-  CPU_COUNT="$(nproc)"
-  CPU_SOURCE="nproc"
-  if [ -r /proc/meminfo ]
-  then
-    AVAILABLE_MEMORY_KIB="$(awk '/^MemAvailable:/ { print $2 }' /proc/meminfo)"
-    if [[ "${AVAILABLE_MEMORY_KIB}" =~ ^[0-9]+$ ]]
-    then
-      AVAILABLE_MEMORY_MIB="$((AVAILABLE_MEMORY_KIB / 1024))"
-      MEMORY_SOURCE="/proc/meminfo MemAvailable"
-    fi
-  fi
-  if [ -z "${AVAILABLE_MEMORY_MIB}" ] && [[ "$OSTYPE" == msys* || "$OSTYPE" == cygwin* || "$OSTYPE" == mingw* ]]
-  then
-    POWERSHELL_OUTPUT="$(powershell.exe -NoLogo -NoProfile -NonInteractive -Command '$ErrorActionPreference = "Stop"; try { $available = (Get-CimInstance -ClassName Win32_PerfRawData_PerfOS_Memory).AvailableBytes; if ($null -eq $available) { throw "AvailableBytes was empty" }; [Console]::Out.Write(([int64]($available / 1024)).ToString([Globalization.CultureInfo]::InvariantCulture) + ":AvailableBytes") } catch { $free = (Get-CimInstance -ClassName Win32_OperatingSystem).FreePhysicalMemory; [Console]::Out.Write(([int64]$free).ToString([Globalization.CultureInfo]::InvariantCulture) + ":FreePhysicalMemory") }' 2>&1 | tr -d '\r')"
-    if [[ "${POWERSHELL_OUTPUT}" =~ ^([0-9]+):(AvailableBytes|FreePhysicalMemory)$ ]]
-    then
-      AVAILABLE_MEMORY_KIB="${BASH_REMATCH[1]}"
-      AVAILABLE_MEMORY_MIB="$((AVAILABLE_MEMORY_KIB / 1024))"
-      MEMORY_SOURCE="PowerShell ${BASH_REMATCH[2]}"
-    else
-      echo "Warning: PowerShell available-memory query returned unexpected output: ${POWERSHELL_OUTPUT}" >&2
-    fi
-  fi
-fi
-
-if [ -n "${AVAILABLE_MEMORY_MIB}" ]
-then
-  MEMORY_RESERVE_MIB=2048
-  MEMORY_PER_JOB_MIB=2048
-  MEMORY_JOBS="$(((AVAILABLE_MEMORY_MIB - MEMORY_RESERVE_MIB) / MEMORY_PER_JOB_MIB))"
-  if [ "${MEMORY_JOBS}" -lt 1 ]
-  then
-    MEMORY_JOBS=1
-  fi
-  if [ "${CPU_COUNT}" -le "${MEMORY_JOBS}" ]
-  then
-    NUM_JOBS="${CPU_COUNT}"
-    JOB_LIMIT_REASON="CPU count"
-  else
-    NUM_JOBS="${MEMORY_JOBS}"
-    JOB_LIMIT_REASON="RAM limit"
-  fi
-  echo "Detected ${CPU_COUNT} CPUs via ${CPU_SOURCE} and ${AVAILABLE_MEMORY_MIB} MiB available RAM via ${MEMORY_SOURCE}."
-  echo "Job caps: ${CPU_COUNT} by CPU, ${MEMORY_JOBS} by available RAM (${MEMORY_PER_JOB_MIB} MiB/job, ${MEMORY_RESERVE_MIB} MiB reserved); using ${NUM_JOBS} jobs (${JOB_LIMIT_REASON})."
-else
-  NUM_JOBS="$(((CPU_COUNT + 1) / 2))"
-  [ "${NUM_JOBS}" -lt 1 ] && NUM_JOBS=1
-  echo "Warning: available RAM detection failed; detected ${CPU_COUNT} CPUs via ${CPU_SOURCE}, using ${NUM_JOBS} jobs (half the CPU count)." >&2
-fi
+[[ "$OSTYPE" == "darwin"* ]] && NUM_JOBS="$(($(sysctl -n hw.ncpu)/2))" || NUM_JOBS="$(($(nproc --all)/2))"
+[ "${NUM_JOBS}" -lt 1 ] && NUM_JOBS=1
 echo "Starting ninja build with up to ${NUM_JOBS} parallel jobs..."
 ninja -j ${NUM_JOBS}
 

@@ -620,12 +620,14 @@ bool CtDialogs::choose_data_storage_dialog(CtMainWin* pCtMainWin, CtStorageSelec
 
     Gtk::RadioButton radiobutton_sqlite_not_protected(Glib::ustring{_("Single SQLite File")} + " (.ctb)");
     Gtk::RadioButton::Group rbGroup = radiobutton_sqlite_not_protected.get_group();
+    Gtk::RadioButton radiobutton_sqlite_secure(rbGroup, Glib::ustring{_("Single SQLite File, Strongly Encrypted and Password Protected, Never Extracted to Disk")} + " (.ctse)");
     Gtk::RadioButton radiobutton_sqlite_pass_protected(rbGroup, Glib::ustring{_("Single SQLite File, 7-zip Encrypted and Password Protected")} + " (.ctx)");
     Gtk::RadioButton radiobutton_xml_not_protected(rbGroup, Glib::ustring{_("Single XML File")}  + " (.ctd)");
     Gtk::RadioButton radiobutton_xml_pass_protected(rbGroup, Glib::ustring{_("Single XML File, 7-zip Encrypted and Password Protected")} + " (.ctz)");
     Gtk::RadioButton radiobutton_multifile(rbGroup, Glib::ustring{_("Multiple Files in Hierarchical Folder Structure")});
 
     Gtk::Image* image_sqlite_not_protected = pCtMainWin->new_managed_image_from_stock("ct_db", Gtk::ICON_SIZE_MENU);
+    Gtk::Image* image_sqlite_secure = pCtMainWin->new_managed_image_from_stock("ct_locked", Gtk::ICON_SIZE_MENU);
     Gtk::Image* image_sqlite_pass_protected = pCtMainWin->new_managed_image_from_stock("ct_7zip", Gtk::ICON_SIZE_MENU);
     Gtk::Image* image_xml_not_protected = pCtMainWin->new_managed_image_from_stock("ct_xml", Gtk::ICON_SIZE_MENU);
     Gtk::Image* image_xml_pass_protected = pCtMainWin->new_managed_image_from_stock("ct_7zip", Gtk::ICON_SIZE_MENU);
@@ -637,16 +639,18 @@ bool CtDialogs::choose_data_storage_dialog(CtMainWin* pCtMainWin, CtStorageSelec
     grid_type->set_row_homogeneous(true);
 
     grid_type->attach(*image_sqlite_not_protected,          0, 0, 1, 1);
-    grid_type->attach(*image_sqlite_pass_protected,         0, 1, 1, 1);
-    grid_type->attach(*image_xml_not_protected,             0, 2, 1, 1);
-    grid_type->attach(*image_xml_pass_protected,            0, 3, 1, 1);
-    grid_type->attach(*image_multifile,                     0, 4, 1, 1);
+    grid_type->attach(*image_sqlite_secure,                 0, 1, 1, 1);
+    grid_type->attach(*image_sqlite_pass_protected,         0, 2, 1, 1);
+    grid_type->attach(*image_xml_not_protected,             0, 3, 1, 1);
+    grid_type->attach(*image_xml_pass_protected,            0, 4, 1, 1);
+    grid_type->attach(*image_multifile,                     0, 5, 1, 1);
 
     grid_type->attach(radiobutton_sqlite_not_protected,     1, 0, 1, 1);
-    grid_type->attach(radiobutton_sqlite_pass_protected,    1, 1, 1, 1);
-    grid_type->attach(radiobutton_xml_not_protected,        1, 2, 1, 1);
-    grid_type->attach(radiobutton_xml_pass_protected,       1, 3, 1, 1);
-    grid_type->attach(radiobutton_multifile,                1, 4, 1, 1);
+    grid_type->attach(radiobutton_sqlite_secure,            1, 1, 1, 1);
+    grid_type->attach(radiobutton_sqlite_pass_protected,    1, 2, 1, 1);
+    grid_type->attach(radiobutton_xml_not_protected,        1, 3, 1, 1);
+    grid_type->attach(radiobutton_xml_pass_protected,       1, 4, 1, 1);
+    grid_type->attach(radiobutton_multifile,                1, 5, 1, 1);
 
     Gtk::Frame type_frame(Glib::ustring("<b>")+_("Storage Type")+"</b>");
     dynamic_cast<Gtk::Label*>(type_frame.get_label_widget())->set_use_markup(true);
@@ -657,7 +661,9 @@ bool CtDialogs::choose_data_storage_dialog(CtMainWin* pCtMainWin, CtStorageSelec
     entry_passw_1.set_visibility(false);
     Gtk::Entry entry_passw_2;
     entry_passw_2.set_visibility(false);
-    Gtk::Label label_passwd(_("CT saves the document in an encrypted 7zip archive. When viewing or editing the document, CT extracts the encrypted archive to a temporary folder, and works on the unencrypted copy. When closing, the unencrypted copy is deleted from the temporary directory. Note that in the case of application or system crash, the unencrypted document will remain in the temporary folder."));
+    const Glib::ustring text_passwd_7zip{_("CT saves the document in an encrypted 7zip archive. When viewing or editing the document, CT extracts the encrypted archive to a temporary folder, and works on the unencrypted copy. When closing, the unencrypted copy is deleted from the temporary directory. Note that in the case of application or system crash, the unencrypted document will remain in the temporary folder.")};
+    const Glib::ustring text_passwd_secure{_("CT saves the document in a single file protected by strong authenticated encryption (XChaCha20-Poly1305, with the key derived from the password by scrypt). The document is decrypted only in memory: no unencrypted copy, temporary file or journal is ever written to the disk, and any damage or modification of the file is detected. Use a long password: if it is lost, the document cannot be recovered.")};
+    Gtk::Label label_passwd(text_passwd_7zip);
     label_passwd.set_width_chars(70);
     label_passwd.set_line_wrap(true);
     Gtk::Box vbox_passw{Gtk::ORIENTATION_VERTICAL};
@@ -690,6 +696,11 @@ bool CtDialogs::choose_data_storage_dialog(CtMainWin* pCtMainWin, CtStorageSelec
         else {
             radiobutton_xml_pass_protected.set_active(true);
         }
+    }
+    else if (args.ctDocEncrypt == CtDocEncrypt::Secure) {
+        passw_frame.set_sensitive(true);
+        radiobutton_sqlite_secure.set_active(true);
+        label_passwd.set_text(text_passwd_secure);
     }
     else {
         radiobutton_sqlite_not_protected.set_active(true);
@@ -731,9 +742,11 @@ bool CtDialogs::choose_data_storage_dialog(CtMainWin* pCtMainWin, CtStorageSelec
     pContentArea->show_all();
 
     auto on_radiobutton_savetype_toggled = [&](){
-        if ( radiobutton_sqlite_pass_protected.get_active() ||
+        if ( radiobutton_sqlite_secure.get_active() ||
+             radiobutton_sqlite_pass_protected.get_active() ||
              radiobutton_xml_pass_protected.get_active() )
         {
+            label_passwd.set_text(radiobutton_sqlite_secure.get_active() ? text_passwd_secure : text_passwd_7zip);
             passw_frame.set_sensitive(true);
             entry_passw_1.grab_focus();
         }
@@ -755,6 +768,7 @@ bool CtDialogs::choose_data_storage_dialog(CtMainWin* pCtMainWin, CtStorageSelec
         return false;
     };
     radiobutton_sqlite_not_protected.signal_toggled().connect(on_radiobutton_savetype_toggled);
+    radiobutton_sqlite_secure.signal_toggled().connect(on_radiobutton_savetype_toggled);
     radiobutton_sqlite_pass_protected.signal_toggled().connect(on_radiobutton_savetype_toggled);
     radiobutton_xml_not_protected.signal_toggled().connect(on_radiobutton_savetype_toggled);
     radiobutton_xml_pass_protected.signal_toggled().connect(on_radiobutton_savetype_toggled);
@@ -775,9 +789,14 @@ bool CtDialogs::choose_data_storage_dialog(CtMainWin* pCtMainWin, CtStorageSelec
         else {
             args.ctDocType = CtDocType::SQLite;
         }
-        args.ctDocEncrypt = radiobutton_sqlite_pass_protected.get_active() or radiobutton_xml_pass_protected.get_active() ?
-                            CtDocEncrypt::True : CtDocEncrypt::False;
-        if (CtDocEncrypt::True == args.ctDocEncrypt) {
+        if (radiobutton_sqlite_secure.get_active()) {
+            args.ctDocEncrypt = CtDocEncrypt::Secure;
+        }
+        else {
+            args.ctDocEncrypt = radiobutton_sqlite_pass_protected.get_active() or radiobutton_xml_pass_protected.get_active() ?
+                                CtDocEncrypt::True : CtDocEncrypt::False;
+        }
+        if (CtDocEncrypt::True == args.ctDocEncrypt or CtDocEncrypt::Secure == args.ctDocEncrypt) {
             args.password = entry_passw_1.get_text();
             if (args.password.empty()) {
                 error_dialog(_("The Password Fields Must be Filled."), *pCtMainWin);

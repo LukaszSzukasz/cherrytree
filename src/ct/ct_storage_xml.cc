@@ -239,19 +239,13 @@ Glib::RefPtr<Gtk::TextBuffer> CtStorageXml::get_delayed_text_buffer(const gint64
         spdlog::error("!! {} node_id {}", __FUNCTION__, node_id);
         return Glib::RefPtr<Gtk::TextBuffer>{};
     }
-    try {
-        std::shared_ptr<xmlpp::Document> node_buffer = _delayed_text_buffers[node_id];
-        auto xml_element = dynamic_cast<xmlpp::Element*>(node_buffer->get_root_node()->get_first_child());
-        auto ret_buffer = CtStorageXmlHelper{_pCtMainWin}.create_buffer_and_widgets_from_xml(xml_element, syntax, widgets, nullptr, -1, "");
-        if (ret_buffer) {
-            _delayed_text_buffers.erase(node_id);
-        }
-        return ret_buffer;
+    std::shared_ptr<xmlpp::Document> node_buffer = _delayed_text_buffers[node_id];
+    auto xml_element = dynamic_cast<xmlpp::Element*>(node_buffer->get_root_node()->get_first_child());
+    auto ret_buffer = CtStorageXmlHelper{_pCtMainWin}.create_buffer_and_widgets_from_xml(xml_element, syntax, widgets, nullptr, -1, "");
+    if (ret_buffer) {
+        _delayed_text_buffers.erase(node_id);
     }
-    catch (const std::exception& e) {
-        spdlog::error("!! {} node_id {}: {}", __FUNCTION__, node_id, e.what());
-        return Glib::RefPtr<Gtk::TextBuffer>{};
-    }
+    return ret_buffer;
 }
 
 void CtStorageXml::_nodes_to_xml(CtTreeIter* ct_tree_iter,
@@ -430,7 +424,6 @@ Gtk::TreeModel::iterator CtStorageXmlHelper::node_from_xml(CT_XML_CONST xmlpp::E
     if (node_data.sharedNodesMasterId <= 0) {
         node_data.name = xml_element->get_attribute_value("name");
         node_data.syntax = xml_element->get_attribute_value("prog_lang");
-        if (node_data.syntax.empty()) node_data.syntax = CtConst::RICH_TEXT_ID;
         node_data.tags = xml_element->get_attribute_value("tags");
         node_data.isReadOnly = CtStrUtil::is_str_true(xml_element->get_attribute_value("readonly"));
         node_data.excludeMeFromSearch = CtStrUtil::is_str_true(xml_element->get_attribute_value("nosearch_me"));
@@ -488,14 +481,9 @@ Glib::RefPtr<Gtk::TextBuffer> CtStorageXmlHelper::create_buffer_and_widgets_from
     #endif
     CT_SOURCE_BUFFER_BEGIN_NOT_UNDOABLE(pGtkSourceBuffer);
     for (xmlpp::Node* xml_slot : parent_xml_element->get_children()) {
-        try {
-            if (not get_text_buffer_one_slot_from_xml(pBuffer, xml_slot, widgets, text_insert_pos, force_offset, multifile_dir)) {
-                error = true;
-                break;
-            }
-        }
-        catch (const std::exception& e) {
-            spdlog::error("!! {} slot error: {}", __FUNCTION__, e.what());
+        if (not get_text_buffer_one_slot_from_xml(pBuffer, xml_slot, widgets, text_insert_pos, force_offset, multifile_dir)) {
+            error = true;
+            break;
         }
     }
     CT_SOURCE_BUFFER_END_NOT_UNDOABLE(pGtkSourceBuffer);
@@ -524,8 +512,7 @@ bool CtStorageXmlHelper::get_text_buffer_one_slot_from_xml(Glib::RefPtr<Gtk::Tex
         _add_rich_text_from_xml(buffer, slot_element, text_insert_pos);
     }
     else if (SlotType::None != slot_type) {
-        const int default_offset = text_insert_pos ? text_insert_pos->get_offset() : buffer->get_char_count();
-        const int char_offset = -1 != force_offset ? force_offset : std::max(0, CtStrUtil::stoi_or_default(slot_element->get_attribute_value("char_offset"), default_offset));
+        const int char_offset = -1 != force_offset ? force_offset : std::stoi(slot_element->get_attribute_value("char_offset"));
         Glib::ustring justification = slot_element->get_attribute_value(CtConst::TAG_JUSTIFICATION);
         if (justification.empty()) justification = CtConst::TAG_PROP_VAL_LEFT;
 
@@ -718,7 +705,10 @@ CtAnchoredWidget* CtStorageXmlHelper::_create_image_from_xml(xmlpp::Element* xml
     }
     if (not file_name.empty()) {
         std::string timeStr = xml_element->get_attribute_value("time");
-        const time_t timeInt = static_cast<time_t>(CtStrUtil::stoll_or_default(timeStr, 0));
+        if (timeStr.empty()) {
+            timeStr = "0";
+        }
+        const time_t timeInt = std::stoll(timeStr);
         const fs::path pathLast = multifile_dir.empty() ? fs::path{} : (fs::path{multifile_dir} / file_name);
         return new CtImageEmbFile{_pCtMainWin,
                                   file_name,
@@ -739,14 +729,9 @@ CtAnchoredWidget* CtStorageXmlHelper::_create_codebox_from_xml(xmlpp::Element* x
 {
     xmlpp::TextNode* pTextNode = xml_element->get_child_text();
     const Glib::ustring textContent = pTextNode ? pTextNode->get_content() : "";
-    Glib::ustring syntaxHighlighting = xml_element->get_attribute_value("syntax_highlighting");
-    if (syntaxHighlighting.empty()) syntaxHighlighting = CtConst::PLAIN_TEXT_ID;
-    const int defaultWidth = static_cast<int>(_pCtMainWin->get_ct_config()->codeboxWidth);
-    const int defaultHeight = static_cast<int>(_pCtMainWin->get_ct_config()->codeboxHeight);
-    int frameWidth = CtStrUtil::stoi_or_default(xml_element->get_attribute_value("frame_width"), defaultWidth);
-    int frameHeight = CtStrUtil::stoi_or_default(xml_element->get_attribute_value("frame_height"), defaultHeight);
-    if (frameWidth <= 0) frameWidth = defaultWidth;
-    if (frameHeight <= 0) frameHeight = defaultHeight;
+    const Glib::ustring syntaxHighlighting = xml_element->get_attribute_value("syntax_highlighting");
+    const int frameWidth = std::stoi(xml_element->get_attribute_value("frame_width"));
+    const int frameHeight = std::stoi(xml_element->get_attribute_value("frame_height"));
     const bool widthInPixels = CtStrUtil::is_str_true(xml_element->get_attribute_value("width_in_pixels"));
     const bool highlightBrackets = CtStrUtil::is_str_true(xml_element->get_attribute_value("highlight_brackets"));
     const bool showLineNumbers = CtStrUtil::is_str_true(xml_element->get_attribute_value("show_line_numbers"));
@@ -767,9 +752,7 @@ CtAnchoredWidget* CtStorageXmlHelper::_create_table_from_xml(xmlpp::Element* xml
                                                              int charOffset,
                                                              const Glib::ustring& justification)
 {
-    const int defaultColWidth = _pCtMainWin->get_ct_config()->tableColWidthDefault;
-    int colWidthDefault = CtStrUtil::stoi_or_default(xml_element->get_attribute_value("col_max"), defaultColWidth);
-    if (colWidthDefault <= 0) colWidthDefault = defaultColWidth;
+    const int colWidthDefault = std::stoi(xml_element->get_attribute_value("col_max"));
 
     CtTableMatrix tableMatrix;
     CtTableColWidths tableColWidths;

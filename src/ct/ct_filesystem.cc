@@ -673,7 +673,8 @@ CtDocType get_doc_type_from_file_ext(const fs::path& filename)
         return CtDocType::XML;
     }
     if (CtConst::CTDOC_SQLITE_NOENC == file_ext or
-        CtConst::CTDOC_SQLITE_ENC == file_ext)
+        CtConst::CTDOC_SQLITE_ENC == file_ext or
+        CtConst::CTDOC_SQLITE_SECURE == file_ext)
     {
         return CtDocType::SQLite;
     }
@@ -692,6 +693,9 @@ CtDocEncrypt get_doc_encrypt_from_file_ext(const fs::path& filename)
         CtConst::CTDOC_SQLITE_ENC == file_ext)
     {
         return CtDocEncrypt::True;
+    }
+    if (CtConst::CTDOC_SQLITE_SECURE == file_ext) {
+        return CtDocEncrypt::Secure;
     }
     return CtDocEncrypt::None;
 }

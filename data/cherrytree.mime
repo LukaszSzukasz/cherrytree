@@ -6,3 +6,5 @@ application/cherrytree-ctb
 	ext: ctb
 application/cherrytree-ctx
 	ext: ctx
+application/cherrytree-ctse
+	ext: ctse

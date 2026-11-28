@@ -1,3 +1,7 @@
+Unreleased
+  * new storage type "Single SQLite File, Strongly Encrypted and Password Protected, Never Extracted to Disk" (.ctse), available in File --> Save As: the document is protected by scrypt + XChaCha20-Poly1305 authenticated encryption, it is decrypted only in memory (no temporary unencrypted copy, unlike .ctx/.ctz), every save is verified and atomically replaces the previous file, damaged or modified files are detected; the existing storage types are unchanged (see docs/SECURE_STORAGE_FORMAT.md, scripts/ctse_tool.py)
+  * build.sh works on a plain copy of the sources: without .git it skips the git submodule update and builds without the tests when googletest is missing (or uses the shared gtest/gmock), and it never starts ninja with 0 jobs
+
 1.7.3 (November 7th, 2026)
   * fixed command injection with custom link actions (@r3vpwnx, @Afnaan-Ahmed #2945 CVE-2026-118692)
   * fixed arbitrary local file read via crafted embedded-file name (@Afnaan-Ahmed, #2944 CVE-2026-118693)

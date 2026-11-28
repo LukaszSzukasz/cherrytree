@@ -42,6 +42,10 @@ Root: HKCR; Subkey: ".ctx"; ValueType: string; ValueName: ""; ValueData: "Cherry
 Root: HKCR; Subkey: "CherryTreeX"; ValueType: string; ValueName: ""; ValueData: "CherryTree SQLite Zipped"; Flags: uninsdeletekey
 Root: HKCR; Subkey: "CherryTreeX\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\ucrt64\bin\{#MyAppExeName},0"
 Root: HKCR; Subkey: "CherryTreeX\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\ucrt64\bin\{#MyAppExeName}"" ""%1"""
+Root: HKCR; Subkey: ".ctse"; ValueType: string; ValueName: ""; ValueData: "CherryTreeS"; Flags: uninsdeletevalue
+Root: HKCR; Subkey: "CherryTreeS"; ValueType: string; ValueName: ""; ValueData: "CherryTree SQLite Secure Encrypted"; Flags: uninsdeletekey
+Root: HKCR; Subkey: "CherryTreeS\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\ucrt64\bin\{#MyAppExeName},0"
+Root: HKCR; Subkey: "CherryTreeS\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\ucrt64\bin\{#MyAppExeName}"" ""%1"""
 Root: HKCR; Subkey: ".ctd"; ValueType: string; ValueName: ""; ValueData: "CherryTreeD"; Flags: uninsdeletevalue
 Root: HKCR; Subkey: "CherryTreeD"; ValueType: string; ValueName: ""; ValueData: "CherryTree XML Document"; Flags: uninsdeletekey
 Root: HKCR; Subkey: "CherryTreeD\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\ucrt64\bin\{#MyAppExeName},0"

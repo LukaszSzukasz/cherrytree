@@ -413,7 +413,7 @@ int CtApp::on_command_line(const Glib::RefPtr<Gio::ApplicationCommandLine>& comm
             path = fs::canonical(file->get_path()).string();
             const CtDocType doc_type = fs::is_directory(path) ? CtDocType::MultiFile : fs::get_doc_type_from_file_ext(path);
             const CtDocEncrypt doc_encrypt = fs::is_directory(path) ? CtDocEncrypt::False : fs::get_doc_encrypt_from_file_ext(path);
-            if (CtDocEncrypt::True == doc_encrypt) {
+            if (CtDocEncrypt::True == doc_encrypt or CtDocEncrypt::Secure == doc_encrypt) {
                 command_line->printerr("This CLI operation currently supports only unencrypted documents\n");
                 return 2;
             }

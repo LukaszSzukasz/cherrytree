@@ -94,6 +94,7 @@ TEST(FileSystemGroup, get_doc_type_from_file_ext)
     ASSERT_TRUE(CtDocType::SQLite == fs::get_doc_type_from_file_ext(UT::unitTestsDataDir + "/mimetype_ctb.ctb"));
     ASSERT_TRUE(CtDocType::XML == fs::get_doc_type_from_file_ext(UT::unitTestsDataDir + "/7zr.ctz"));
     ASSERT_TRUE(CtDocType::SQLite == fs::get_doc_type_from_file_ext("test.ctx")); // Doesnt actually exist
+    ASSERT_TRUE(CtDocType::SQLite == fs::get_doc_type_from_file_ext("test.ctse")); // Doesnt actually exist
 }
 
 TEST(FileSystemGroup, get_doc_encrypt_from_file_ext)
@@ -101,6 +102,8 @@ TEST(FileSystemGroup, get_doc_encrypt_from_file_ext)
     ASSERT_TRUE(fs::get_doc_encrypt_from_file_ext(UT::testCtbDocPath) == CtDocEncrypt::False);
     ASSERT_TRUE(fs::get_doc_encrypt_from_file_ext(UT::testCtzDocPath) == CtDocEncrypt::True);
     ASSERT_TRUE(fs::get_doc_encrypt_from_file_ext(UT::unitTestsDataDir + "/mimetype_txt.txt") == CtDocEncrypt::None);
+    ASSERT_TRUE(fs::get_doc_encrypt_from_file_ext("test.ctx") == CtDocEncrypt::True);
+    ASSERT_TRUE(fs::get_doc_encrypt_from_file_ext("test.ctse") == CtDocEncrypt::Secure); // Doesnt actually exist
 }
 
 TEST(FileSystemGroup, path_is_absolute)

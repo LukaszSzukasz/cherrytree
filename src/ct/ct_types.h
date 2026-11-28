@@ -34,6 +34,7 @@
 #include <type_traits>
 #include <array>
 #include <vector>
+#include <memory>
 #include <glibmm/ustring.h>
 #include <gtkmm/liststore.h>
 #include <gtkmm/textbuffer.h>
@@ -48,7 +49,9 @@ enum class CtYesNoCancel { Yes, No, Cancel };
 
 enum class CtDocType { None, XML, SQLite, MultiFile };
 
-enum class CtDocEncrypt { None, True, False };
+// True:   password protected 7-zip archive (extracted to a temporary folder while the document is open)
+// Secure: authenticated encryption (scrypt + XChaCha20-Poly1305), decrypted only in memory, see ct_sqlite_crypt.h
+enum class CtDocEncrypt { None, True, False, Secure };
 
 enum class CtAnchWidgType { None, CodeBox, TableHeavy, TableLight, ImagePng, ImageAnchor, ImageLatex, ImageEmbFile, Link };
 
@@ -302,6 +305,7 @@ struct CtStorageSyncPending
 };
 
 enum class CtBackupType { None, SingleFile, MultiFile };
+class CtSqliteCrypt;
 struct CtBackupEncryptData
 {
     CtBackupType backupType;
@@ -311,6 +315,7 @@ struct CtBackupEncryptData
     std::string password;
     std::string extracted_copy;
     time_t* p_mod_time;
+    std::shared_ptr<CtSqliteCrypt> pSecureSession; // set for secure (.ctse) documents, used to verify the backup
 };
 
 struct CtStockIcon

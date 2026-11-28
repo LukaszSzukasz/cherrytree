@@ -24,6 +24,7 @@
 #include "ct_storage_sqlite.h"
 #include "ct_storage_xml.h"
 #include "ct_storage_control.h"
+#include "ct_sqlite_crypt.h"
 #include "ct_main_win.h"
 #include "ct_logging.h"
 #include <unistd.h>
@@ -186,6 +187,34 @@ void CtStorageSqlite::close_connect()
 void CtStorageSqlite::reopen_connect()
 {
     _open_db(_file_path.c_str());
+}
+
+void CtStorageSqlite::set_secure_session(std::shared_ptr<CtSqliteCrypt> pSession)
+{
+    _pSecureSession = std::move(pSession);
+}
+
+// secure (.ctse) document: encrypts the in-memory database into the file, nothing to do for the other documents
+bool CtStorageSqlite::persist(Glib::ustring& error)
+{
+    if (not _pSecureSession) {
+        return true;
+    }
+    if (_file_path.empty()) {
+        error = "storage not initialized";
+        return false;
+    }
+    if (_pDb and 0 == sqlite3_get_autocommit(_pDb)) {
+        error = "the database has a transaction still open";
+        return false;
+    }
+    std::string secureError;
+    if (not _pSecureSession->save_file(_file_path.string(), secureError)) {
+        spdlog::error("{} {}: {}", __FUNCTION__, _file_path.string(), secureError);
+        error = str::format(_("'%s' could not be saved: %s"), _file_path.filename().string(), secureError);
+        return false;
+    }
+    return true;
 }
 
 void CtStorageSqlite::test_connection()
@@ -409,6 +438,23 @@ void CtStorageSqlite::vacuum()
 void CtStorageSqlite::_open_db(const fs::path& path)
 {
     if (_pDb) return;
+    if (_pSecureSession) {
+        // secure (.ctse) document: SQLite works on the decrypted database image which lives only in memory
+        if (sqlite3_open_v2(_pSecureSession->get_db_name(),
+                            &_pDb,
+                            SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE,
+                            _pSecureSession->get_vfs_name()) != SQLITE_OK)
+        {
+            std::string error = sqlite3_errmsg(_pDb);
+            sqlite3_close(_pDb); // even after error, _pDb is initialized
+            _pDb = nullptr;
+            throw std::runtime_error(std::string("sqlite3_open: ") + error);
+        }
+        // nothing is ever written next to the document, keep temporary tables and the journal in memory too
+        _exec_no_callback("PRAGMA temp_store=MEMORY");
+        _exec_no_callback("PRAGMA journal_mode=MEMORY");
+        return;
+    }
     if (sqlite3_open(path.c_str(), &_pDb) != SQLITE_OK) {
         std::string error = sqlite3_errmsg(_pDb);
         sqlite3_close(_pDb); // even after error, _pDb is initialized

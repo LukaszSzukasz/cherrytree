@@ -150,6 +150,9 @@ std::string CtMiscUtil::get_doc_extension(const CtDocType ctDocType, const CtDoc
         else if (CtDocEncrypt::True == ctDocEncrypt) {
             ret_val = CtConst::CTDOC_SQLITE_ENC;
         }
+        else if (CtDocEncrypt::Secure == ctDocEncrypt) {
+            ret_val = CtConst::CTDOC_SQLITE_SECURE;
+        }
     }
     return ret_val;
 }
@@ -158,12 +161,16 @@ void CtMiscUtil::filepath_extension_fix(const CtDocType ctDocType, const CtDocEn
 {
     const std::string docExt{get_doc_extension(ctDocType, ctDocEncrypt)};
     if (docExt.empty() or not Glib::str_has_suffix(filepath, docExt)) {
-        if (Glib::str_has_suffix(filepath, CtConst::CTDOC_XML_NOENC) or
-            Glib::str_has_suffix(filepath, CtConst::CTDOC_XML_ENC) or
-            Glib::str_has_suffix(filepath, CtConst::CTDOC_SQLITE_NOENC) or
-            Glib::str_has_suffix(filepath, CtConst::CTDOC_SQLITE_ENC))
+        for (const std::string* pKnownExt : {&CtConst::CTDOC_XML_NOENC,
+                                             &CtConst::CTDOC_XML_ENC,
+                                             &CtConst::CTDOC_SQLITE_NOENC,
+                                             &CtConst::CTDOC_SQLITE_ENC,
+                                             &CtConst::CTDOC_SQLITE_SECURE})
         {
-            filepath = filepath.substr(0, filepath.length()-4);
+            if (Glib::str_has_suffix(filepath, *pKnownExt)) {
+                filepath = filepath.substr(0, filepath.length() - pKnownExt->length());
+                break;
+            }
         }
         if (not docExt.empty()) {
             filepath += docExt;
@@ -1023,29 +1030,6 @@ gint64 CtStrUtil::gint64_from_gstring(const gchar* inGstring, bool hexPrefix)
         retVal = g_ascii_strtoll(inGstring, nullptr, 10);
     }
     return retVal;
-}
-
-int CtStrUtil::stoi_or_default(const std::string& inStr, int defaultVal)
-{
-    const gint64 val = stoll_or_default(inStr, static_cast<gint64>(defaultVal));
-    if (val < std::numeric_limits<int>::min() or val > std::numeric_limits<int>::max()) {
-        return defaultVal;
-    }
-    return static_cast<int>(val);
-}
-
-gint64 CtStrUtil::stoll_or_default(const std::string& inStr, gint64 defaultVal)
-{
-    if (inStr.empty()) {
-        return defaultVal;
-    }
-    errno = 0;
-    char* endptr = nullptr;
-    const gint64 val = g_ascii_strtoll(inStr.c_str(), &endptr, 10);
-    if (errno == ERANGE or endptr == inStr.c_str()) {
-        return defaultVal;
-    }
-    return val;
 }
 
 guint32 CtStrUtil::guint32_from_hex_chars(const char* hexChars, guint8 numChars)

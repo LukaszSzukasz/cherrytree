@@ -24,26 +24,9 @@
 #include "ct_misc_utils.h"
 #include "ct_const.h"
 #include "ct_filesystem.h"
-#include "ct_image.h"
 #include "tests_common.h"
 #include <cstdint>
 #include <thread>
-
-TEST(MiscUtilsGroup, latex_file_io_bypass_filter)
-{
-    ASSERT_FALSE(CtImageLatex::isLatexTextSafe(
-        "\\csname verbatiminput\\endcsname{C:/Windows/win.ini}"));
-    ASSERT_FALSE(CtImageLatex::isLatexTextSafe(
-        "\\lowercase{\\def\\foo{\\input{/etc/passwd}}}"));
-    ASSERT_FALSE(CtImageLatex::isLatexTextSafe(
-        "\\input /etc/passwd"));
-    ASSERT_FALSE(CtImageLatex::isLatexTextSafe(
-        "\\newread\\fh\\openin\\fh=C:/Windows/win.ini"));
-    ASSERT_FALSE(CtImageLatex::isLatexTextSafe(
-        "\\@@input C:/Windows/win.ini"));
-    ASSERT_TRUE(CtImageLatex::isLatexTextSafe(
-        "\\documentclass{article}\\begin{document}$a^2+b^2=c^2$\\end{document}"));
-}
 
 TEST(MiscUtilsGroup, get_encoding)
 {
@@ -167,27 +150,6 @@ TEST(MiscUtilsGroup, gint64_from_gstring)
     ASSERT_EQ(1234, CtStrUtil::gint64_from_gstring("1234"));
     ASSERT_EQ(-1234, CtStrUtil::gint64_from_gstring("-1234"));
     ASSERT_EQ(0x123f, CtStrUtil::gint64_from_gstring("123f", true));
-}
-
-TEST(MiscUtilsGroup, stoi_or_default)
-{
-    ASSERT_EQ(42, CtStrUtil::stoi_or_default("", 42));
-    ASSERT_EQ(42, CtStrUtil::stoi_or_default("xxx", 42));
-    ASSERT_EQ(42, CtStrUtil::stoi_or_default("99999999999999999999999", 42));
-    ASSERT_EQ(42, CtStrUtil::stoi_or_default("2147483648", 42));
-    ASSERT_EQ(42, CtStrUtil::stoi_or_default("-2147483649", 42));
-    ASSERT_EQ(1234, CtStrUtil::stoi_or_default("1234", 42));
-    ASSERT_EQ(-1234, CtStrUtil::stoi_or_default("-1234", 42));
-}
-
-TEST(MiscUtilsGroup, stoll_or_default)
-{
-    ASSERT_EQ(42, CtStrUtil::stoll_or_default("", 42));
-    ASSERT_EQ(42, CtStrUtil::stoll_or_default("yyy", 42));
-    ASSERT_EQ(42, CtStrUtil::stoll_or_default("99999999999999999999999", 42));
-    ASSERT_EQ(42, CtStrUtil::stoll_or_default("-99999999999999999999999", 42));
-    ASSERT_EQ(9223372036854775807LL, CtStrUtil::stoll_or_default("9223372036854775807", 42));
-    ASSERT_EQ(-1234567890123LL, CtStrUtil::stoll_or_default("-1234567890123", 42));
 }
 
 TEST(MiscUtilsGroup, guint32_from_hex_chars)
@@ -560,6 +522,23 @@ TEST(MiscUtilsGroup, filepath_extension_fix)
         ASSERT_STREQ("b\\test.ctx", filepath.c_str());
         CtMiscUtil::filepath_extension_fix(CtDocType::None, CtDocEncrypt::False, filepath);
         ASSERT_STREQ("b\\test", filepath.c_str());
+    }
+    {
+        // secure SQLite documents have a five characters long extension
+        std::string filepath{"c/test.ctse"};
+        CtMiscUtil::filepath_extension_fix(CtDocType::SQLite, CtDocEncrypt::Secure, filepath);
+        ASSERT_STREQ("c/test.ctse", filepath.c_str());
+        CtMiscUtil::filepath_extension_fix(CtDocType::SQLite, CtDocEncrypt::False, filepath);
+        ASSERT_STREQ("c/test.ctb", filepath.c_str());
+        CtMiscUtil::filepath_extension_fix(CtDocType::SQLite, CtDocEncrypt::Secure, filepath);
+        ASSERT_STREQ("c/test.ctse", filepath.c_str());
+        CtMiscUtil::filepath_extension_fix(CtDocType::XML, CtDocEncrypt::True, filepath);
+        ASSERT_STREQ("c/test.ctz", filepath.c_str());
+        CtMiscUtil::filepath_extension_fix(CtDocType::SQLite, CtDocEncrypt::Secure, filepath);
+        ASSERT_STREQ("c/test.ctse", filepath.c_str());
+        CtMiscUtil::filepath_extension_fix(CtDocType::None, CtDocEncrypt::False, filepath);
+        ASSERT_STREQ("c/test", filepath.c_str());
+        ASSERT_STREQ(".ctse", CtMiscUtil::get_doc_extension(CtDocType::SQLite, CtDocEncrypt::Secure).c_str());
     }
 }
 

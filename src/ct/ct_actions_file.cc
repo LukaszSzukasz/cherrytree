@@ -158,6 +158,7 @@ void CtActions::file_open()
     args.filter_pattern.push_back("*.ctx");
     args.filter_pattern.push_back("*.ctd");
     args.filter_pattern.push_back("*.ctz");
+    args.filter_pattern.push_back("*.ctse");
 
     const std::string file_path = CtDialogs::file_select_dialog(_pCtMainWin, args);
 
